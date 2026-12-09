@@ -1,0 +1,37 @@
+[
+ {
+  "start": "0x001DBCF8",
+  "observed": true,
+  "note": "Called from 0x00158CD4 with (0, 0) at startup; reached as an unresolved stub (boot 5, 2026-11-24). In the XPP section; decodes as a function body (push ebp; lea ebp,[esp-0x70]). Probably XInitDevices [guess]."
+ },
+ {
+  "start": "0x001DC936",
+  "observed": true,
+  "note": "Indirect-call target in XPP, 'Failed to resolve' at boot 16 (from 0x00F82C94 path, ecx=0x00F7F05C); the USB stack's callback [guess]."
+ },
+ {
+  "start": "0x001DDC96",
+  "observed": true,
+  "note": "Indirect-call target in XPP, 'Failed to resolve' at boot 16 (on the OHCI DPC path, ecx=0x001DBBD4); a USB callback [guess]."
+ },
+ {
+  "start": "0x001DD231",
+  "observed": true,
+  "note": "Indirect-call target in XPP, 'Failed to resolve' on every input report at boot 17 (returns to 0x001DCE55); the pad report callback [guess]."
+ },
+ {
+  "start": "0x001DD283",
+  "observed": false,
+  "note": "XPP: a pointer to it is stored in data, after padding, and it decodes as a function body (pointer scan, 2026-11-24); not seen at run time yet."
+ },
+ {
+  "start": "0x001DD677",
+  "observed": false,
+  "note": "XPP: a pointer to it is stored in data, after padding, and it decodes as a function body (pointer scan, 2026-11-24); not seen at run time yet."
+ },
+ {
+  "start": "0x001E1D8F",
+  "observed": false,
+  "note": "XPP: a pointer to it is stored in data, after padding, and it decodes as a function body (pointer scan, 2026-11-24); not seen at run time yet."
+ }
+]

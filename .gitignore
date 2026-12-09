@@ -1,0 +1,32 @@
+# Build artifacts
+build/
+bin/
+bin-*/
+dist/
+
+# Generated recompiled source (regen.sh; too large for git, and derived
+# from the user's own default.xbe)
+src/game/recomp/gen/
+src/game/recomp/gen-*/
+
+# Game files and disc images (not redistributable)
+/game/
+*.iso
+*.xiso
+*.7z
+*.zip
+
+# Scratch work, local tool installs (kept out of git; survives reboots)
+/work/
+.venv
+__pycache__/
+*.pyc
+
+# Logs
+*.log
+
+# The game link (~/.local/share/eod-native/game)
+/game
+
+# A toolkit a farm cross-check places here (tools/smoke.sh)
+/third_party/
