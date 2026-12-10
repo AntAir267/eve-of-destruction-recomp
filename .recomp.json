@@ -3,15 +3,32 @@
   "game": "Test Drive: Eve of Destruction",
   "system": "Xbox",
   "type": "recomp",
-  "original": { "region": "USA" },
+  "original": {
+    "region": "USA"
+  },
   "project": "eve-of-destruction-recomp",
   "status": "in-progress",
   "started": "2026-11-24",
-  "targets": ["Linux"],
+  "targets": [
+    "Linux"
+  ],
   "toolchain": "AntBox",
   "approach": "The game's x86 code recompiled to C on the player's computer from their own copy; native kernel replacement; graphics, sound and USB chips still simulated, drawn with Vulkan",
-  "maintainers": [{ "name": "AntAir267", "link": "https://github.com/AntAir267" }],
-  "links": [{ "label": "Toolkit (AntBox)", "url": "https://github.com/AntAir267/antbox" }],
-  "help": ["Playing it and reporting bugs", "Testing on other graphics cards"],
-  "notes": "Early development, not playable as a game yet and not played by hand. Checked only by script: it boots, goes through the menus into a race, and an automated test driver drives for 150 s with no crash, on NVIDIA and AMD GPUs. Not tested: play with a controller in a window, sound by ear, saves, career, split screen, other tracks. Linux only. Built on AntBox f95c18c. Needs your own copy of the game."
+  "maintainers": [
+    {
+      "name": "AntAir267",
+      "link": "https://github.com/AntAir267"
+    }
+  ],
+  "links": [
+    {
+      "label": "Toolkit (AntBox)",
+      "url": "https://github.com/AntAir267/antbox"
+    }
+  ],
+  "help": [
+    "Playing it and reporting bugs",
+    "Testing on other graphics cards"
+  ],
+  "notes": "Early development, not playable as a game yet and not played by hand. Checked only by script: it boots, the films play, it goes through the menus into a race, and an automated test driver drives for 150 s with no crash, on NVIDIA and AMD GPUs. Not tested: play with a controller in a window, sound by ear, saves, career, split screen, other tracks. Optional: skip the intro films, finest car models, longer shadows (from CharlieSteal's TDEOD-XBERecomp). Linux only. Built on AntBox 3b5e7ab. Needs your own copy of the game."
 }

@@ -15,11 +15,12 @@
 #
 # Usage: tools/check.sh [BIN]   (default bin/eod)
 #   EOD_GAME_DIR   the game files (default ~/.local/share/eod-native/game)
+#   EOD_CHECK_OUT  where the results go (default work/check)
 set -uo pipefail
 EOD="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="${1:-$EOD/bin/eod}"
 GAME="${EOD_GAME_DIR:-$HOME/.local/share/eod-native/game}"
-OUT="$EOD/work/check"
+OUT="${EOD_CHECK_OUT:-$EOD/work/check}"
 SAVES="$OUT/saves"
 rm -rf "$OUT"; mkdir -p "$OUT/fb" "$SAVES"
 

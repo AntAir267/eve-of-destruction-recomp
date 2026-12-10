@@ -4,9 +4,11 @@
  * first. Found by the lifter's --exclude-manual scan of this file (regen.sh),
  * so a change to the set of wrapped functions needs a regeneration.
  *
- * Both hooks here are for testing: race telemetry and a test driver
- * (EOD_TELEMETRY, EOD_AUTOPILOT). Without those variables they only call
- * the game's own code.
+ * For testing: race telemetry and a test driver (EOD_TELEMETRY,
+ * EOD_AUTOPILOT), and the film trace (EOD_FILM_TRACE, EOD_FILM_SHOTS).
+ * Options, off by default: EOD_SKIP_INTRO, EOD_CAR_DETAIL, EOD_SHADOW_REACH
+ * (from CharlieSteal's TDEOD-XBERecomp). With none of these set, every hook
+ * only calls the game's own code.
  *
  * Direct3D_CreateDevice (0x001CDB80) was once wrapped to turn the game's 2x
  * multisampling off while AntBox couldn't draw antialiased surfaces; AntBox
@@ -358,6 +360,8 @@ void sub_00025930(void)
  * stick X, Y (+0xE, +0x10), right stick (+0x12, +0x14).
  * With EOD_AUTOPILOT, during a race the driver's throttle (RT), brake (LT)
  * and steering (left stick X) replace what the pad says. */
+static int vol_trace;
+static void vol_log(const char *why);
 extern void sub_001DCC92_gen(void);
 
 void sub_001DCC92(void)
@@ -370,12 +374,16 @@ void sub_001DCC92(void)
     int wrote = 0;
 
     sub_001DCC92_gen();
+    if (vol_trace)
+        vol_log("poll");
     if (ap.on && g_eax == 0 && state && eod_now() - ap.last_hud < 0.5) {
         MEM8(state + 4 + 2 + 6) = ap.brake;     /* LT */
         MEM8(state + 4 + 2 + 7) = ap.throttle;  /* RT */
         MEM16(state + 4 + 0xA) = (uint16_t)ap.steer;
         MEM8(state + 4 + 2 + 1) = ap.reversing ? 255 : 0;   /* B */
-        MEM16(state + 4) = (uint16_t)(MEM16(state + 4) | ap.buttons);
+        /* Start (0x0010) is swallowed while the driver drives: a scripted
+         * press meant for the menus would pause the race. */
+        MEM16(state + 4) = (uint16_t)((MEM16(state + 4) & ~0x0010u) | ap.buttons);
         wrote = 1;
     }
     calls++;
@@ -386,4 +394,300 @@ void sub_001DCC92(void)
                 (int16_t)MEM16(state + 0xE));
         next_log = eod_now() + 2.0;
     }
+}
+
+/* ── Films (XMV on the video overlay), traced for testing ─────────────────
+ *
+ * EOD_FILM_TRACE=1 logs "[EOD] film:" lines; EOD_FILM_SHOTS=PREFIX,MS also
+ * grabs the shown picture (the D3D frame with the overlay composited, as
+ * AntBox's frame dumps do) every MS milliseconds into PREFIX<n>.bmp, since
+ * films play with no D3D flips and flip-timed dumps miss them. Addresses
+ * from CharlieSteal's TDEOD-XBERecomp (src/game/hooks.cpp, read 2026-12-10;
+ * DESIGN.md) [guess until these traces confirm each]:
+ *   0x0010B490  plays one film; the boot calls return to 0x114D7 (logos)
+ *               and 0x114E4 (a random event clip)
+ *   0x001A198F  the picture clock; its call at 0x1A10B6 (returns 0x1A10BB)
+ *               compares the queued time at [ebp-0x10] unsigned, so a
+ *               negative time would stall the film
+ *   0x001D6CE0  D3D UpdateOverlay (stdcall, 5 args); stores the field count
+ *               (device +0x1DE8) at device +0x2410
+ *   0x001D6E50  D3D EnableOverlay (stdcall, 1 arg)
+ *   0x001D6EC0  D3D GetOverlayUpdateStatus: device +0x2410 != +0x1DE8 */
+#define EOD_DEVICE 0x001DAC98u
+
+/* An option from the environment, read once per name: set and not "0".
+ * Stand-in until the options live in the game's own menu (POLISH-SPEC). */
+static int eod_opt(const char *name)
+{
+    const char *e = getenv(name);
+    return e && *e && strcmp(e, "0") != 0;
+}
+
+int nv2a_pb_capture_frame(const char *path, unsigned timeout_ms);
+
+static int film_trace = -1;
+static double film_t0;
+static unsigned film_updates, film_negative;
+
+int nv2a_pb_dump_frame(const char *path);
+
+/* During a film there are no D3D flips, so the timed grabber's requests
+ * (served by the push-buffer executor) time out. Grab from the film's own
+ * UpdateOverlay calls instead: every 30th, and the last one before a stop. */
+static void film_dump(const char *tag, unsigned n)
+{
+    const char *e = getenv("EOD_FILM_SHOTS"), *comma;
+    char path[480];
+    if (!e || !*e)
+        return;
+    comma = strchr(e, ',');
+    snprintf(path, sizeof path, "%.*sfilm-%s-%04u.bmp",
+             comma ? (int)(comma - e) : (int)strlen(e), e, tag, n);
+    if (nv2a_pb_dump_frame(path))
+        fprintf(stderr, "[EOD] film dump %s #%u at t=%.2f\n", tag, n, eod_now() - film_t0);
+}
+static char film_tag[16] = "boot";
+
+static int film_on(void)
+{
+    if (film_trace < 0) {
+        const char *e = getenv("EOD_FILM_TRACE");
+        film_trace = e && *e && *e != '0';
+        film_t0 = eod_now();
+    }
+    return film_trace;
+}
+
+static void film_counts(uint32_t *field, uint32_t *stamp)
+{
+    uint32_t dev = MEM32(EOD_DEVICE);
+    *field = dev ? MEM32(dev + 0x1DE8) : 0;
+    *stamp = dev ? MEM32(dev + 0x2410) : 0;
+}
+
+#include <pthread.h>
+static void *film_shots(void *arg)
+{
+    const char *spec = (const char *)arg, *comma = strchr(spec, ',');
+    unsigned every = comma ? (unsigned)atoi(comma + 1) : 500, n = 0;
+    char prefix[400], path[480];
+    snprintf(prefix, sizeof prefix, "%.*s", comma ? (int)(comma - spec) : (int)strlen(spec), spec);
+    if (every < 50) every = 50;
+    for (;;) {
+        struct timespec ts = { every / 1000, (long)(every % 1000) * 1000000L };
+        nanosleep(&ts, NULL);
+        snprintf(path, sizeof path, "%s%04u.bmp", prefix, n);
+        if (nv2a_pb_capture_frame(path, 2000))
+            fprintf(stderr, "[EOD] film shot %u at t=%.2f: %s\n", n, eod_now() - film_t0, path);
+        n++;
+    }
+    return NULL;
+}
+
+static void film_shots_start(void)
+{
+    static int started;
+    const char *e = getenv("EOD_FILM_SHOTS");
+    pthread_t t;
+    if (started || !e || !*e)
+        return;
+    started = 1;
+    film_on();
+    if (pthread_create(&t, NULL, film_shots, (void *)e) == 0)
+        pthread_detach(t);
+}
+
+extern void sub_0010B490_gen(void);
+void sub_0010B490(void)
+{
+    uint32_t back = MEM32(g_esp), f, s;
+    double t;
+    film_shots_start();
+    if ((back == 0x000114D7u || back == 0x000114E4u) && eod_opt("EOD_SKIP_INTRO")) {
+        /* Skip intro: the boot's two films (logos, then a random clip)
+         * return 1 at once, as CharlieSteal's port does. cdecl: just ret. */
+        fprintf(stderr, "[EOD] option skip intro: boot film from 0x%08X skipped\n", back);
+        g_eax = 1;
+        g_esp += 4;
+        return;
+    }
+    if (!film_on()) {
+        sub_0010B490_gen();
+        return;
+    }
+    t = eod_now() - film_t0;
+    film_counts(&f, &s);
+    fprintf(stderr, "[EOD] film: play from 0x%08X at t=%.2f (args %08X %08X %08X; field %u)\n",
+            back, t, MEM32(g_esp + 4), MEM32(g_esp + 8), MEM32(g_esp + 12), f);
+    film_updates = 0;
+    snprintf(film_tag, sizeof film_tag, "%06X", back);
+    sub_0010B490_gen();
+    film_counts(&f, &s);
+    fprintf(stderr, "[EOD] film: play from 0x%08X returned %u after %.2f s, %u overlay updates "
+            "(field %u, stamp %u)\n", back, g_eax, eod_now() - film_t0 - t, film_updates, f, s);
+}
+
+extern void sub_001A198F_gen(void);
+void sub_001A198F(void)
+{
+    uint32_t back = MEM32(g_esp), frame = g_ebp;
+    int32_t queued = back == 0x001A10BBu ? (int32_t)MEM32(frame - 0x10) : 0;
+    sub_001A198F_gen();
+    if (back == 0x001A10BBu && queued < 0 && film_on() && film_negative++ < 20)
+        fprintf(stderr, "[EOD] film: negative queued time %d at clock %u (t=%.2f)\n",
+                queued, g_eax, eod_now() - film_t0);
+}
+
+extern void sub_001D6CE0_gen(void);
+void sub_001D6CE0(void)
+{
+    uint32_t f, s, src = MEM32(g_esp + 8), dst = MEM32(g_esp + 12);
+    sub_001D6CE0_gen();
+    film_updates++;
+    if (film_updates % 30 == 1)
+        film_dump(film_tag, film_updates);
+    if (film_on() && (film_updates <= 3 || film_updates % 300 == 0)) {
+        film_counts(&f, &s);
+        fprintf(stderr, "[EOD] film: UpdateOverlay #%u t=%.2f field %u stamp %u src %ux%u dst %ux%u\n",
+                film_updates, eod_now() - film_t0, f, s,
+                src ? MEM32(src + 8) - MEM32(src) : 0, src ? MEM32(src + 12) - MEM32(src + 4) : 0,
+                dst ? MEM32(dst + 8) - MEM32(dst) : 0, dst ? MEM32(dst + 12) - MEM32(dst + 4) : 0);
+    }
+}
+
+extern void sub_001D6E50_gen(void);
+void sub_001D6E50(void)
+{
+    uint32_t arg = MEM32(g_esp + 4), f, s;
+    if (film_updates)
+        film_dump(film_tag, film_updates);      /* the film's last picture */
+    sub_001D6E50_gen();
+    if (film_on()) {
+        film_counts(&f, &s);
+        fprintf(stderr, "[EOD] film: EnableOverlay(%u) t=%.2f after %u updates (field %u stamp %u)\n",
+                arg, eod_now() - film_t0, film_updates, f, s);
+    }
+}
+
+/* ── Graphics options, from CharlieSteal's TDEOD-XBERecomp ────────────────
+ * (src/game/hooks.cpp, read 2026-12-10; credited in DESIGN.md and README).
+ * All off by default: the original look.
+ *
+ * EOD_CAR_DETAIL=max: every car keeps its finest model.
+ *   0x0009F870 (thiscall, ecx = car) picks the body mesh into car +0x4C8;
+ *   car +0x4CC is the finest index that was loaded and [car +0x1A4] the
+ *   mesh count [verified: our generated code reads and writes exactly these].
+ *   0x000A3420 returns a part's LOD bucket (0 nearest; negative: no table).
+ * EOD_SHADOW_REACH=2..4: blob shadows and track decals fade over 2-4 times
+ *   the distance. 0x0009AE20 (reached through 0x0009B010 and 0x0009B110,
+ *   [verified: tail jumps]) and 0x00111F20 [verified: reads 0x218674] fade
+ *   with (distance - radius) x [0x218674] = 0.2; that pool constant is shared,
+ *   so it is changed only for these calls. Car stencil shadows don't use it. */
+static int car_detail = -1;
+static float shadow_reach = -1;
+
+extern void sub_0009F870_gen(void);
+void sub_0009F870(void)
+{
+    uint32_t car = g_ecx, finest, count_at;
+    sub_0009F870_gen();
+    if (car_detail < 0) {
+        const char *e = getenv("EOD_CAR_DETAIL");
+        car_detail = e && !strcmp(e, "max");
+    }
+    if (!car_detail || !car)
+        return;
+    finest = MEM32(car + 0x4CC);
+    count_at = MEM32(car + 0x1A4);
+    if (count_at && finest < MEM32(count_at)) {
+        static unsigned changed;
+        if (MEM32(car + 0x4C8) != finest && changed++ < 3)
+            fprintf(stderr, "[EOD] option car detail: car 0x%08X mesh %u -> %u\n",
+                    car, MEM32(car + 0x4C8), finest);
+        MEM32(car + 0x4C8) = finest;
+    }
+}
+
+extern void sub_000A3420_gen(void);
+void sub_000A3420(void)
+{
+    sub_000A3420_gen();
+    if (car_detail > 0 && (int32_t)g_eax > 0)
+        g_eax = 0;
+}
+
+#define EOD_SHADOW_FADE 0x00218674u
+static void shadow_call(void (*fn)(void))
+{
+    float saved;
+    if (shadow_reach < 0) {
+        const char *e = getenv("EOD_SHADOW_REACH");
+        shadow_reach = e ? (float)atof(e) : 1.0f;
+        if (shadow_reach < 1.0f) shadow_reach = 1.0f;
+        if (shadow_reach > 4.0f) shadow_reach = 4.0f;
+    }
+    if (shadow_reach == 1.0f) {
+        fn();
+        return;
+    }
+    saved = MEMF(EOD_SHADOW_FADE);
+    {
+        static int logged;
+        if (!logged++)
+            fprintf(stderr, "[EOD] option shadow reach x%.1f: fade %.3f -> %.3f\n",
+                    shadow_reach, saved, 0.2f / shadow_reach);
+    }
+    MEMF(EOD_SHADOW_FADE) = 0.2f / shadow_reach;
+    fn();
+    MEMF(EOD_SHADOW_FADE) = saved;
+}
+
+extern void sub_0009B010_gen(void);
+void sub_0009B010(void) { shadow_call(sub_0009B010_gen); }
+extern void sub_0009B110_gen(void);
+void sub_0009B110(void) { shadow_call(sub_0009B110_gen); }
+extern void sub_00111F20_gen(void);
+void sub_00111F20(void) { shadow_call(sub_00111F20_gen); }
+
+/* ── Saved volumes, traced for testing (EOD_VOLUME_TRACE=1) ───────────────
+ * CharlieSteal's port says the game loads the saved volumes into the menu's
+ * sliders but never into the voices, so the sound stays at the defaults
+ * until a slider is touched [guess until shown here].
+ *   0x000FFEE0  loads the settings from the save into the slider globals:
+ *               0x290D80 music on (byte), 0x290D84 music, 0x290D78 announcer
+ *               ("spotter"), 0x290D7C [verified: our generated code: each is
+ *               read through the save lookup 0x32580, defaults 1.0 / 1]
+ *   0x0021E924  the live music level, 0x0021E934 the live effects level,
+ *   0x00290D98  the effects slider [guess: CharlieSteal]
+ * Logged at the load and whenever one of them changes (polled from the
+ * controller read, which runs every frame). */
+static uint32_t vol_last[6];
+
+static void vol_log(const char *why)
+{
+    static const uint32_t va[6] = { 0x290D80u, 0x290D84u, 0x290D78u, 0x290D98u,
+                                    0x21E924u, 0x21E934u };
+    uint32_t now[6];
+    int i, changed = 0;
+    if (!vol_trace)
+        return;
+    for (i = 0; i < 6; i++) {
+        now[i] = i == 0 ? MEM8(va[i]) : MEM32(va[i]);
+        changed |= now[i] != vol_last[i];
+    }
+    if (!changed && strcmp(why, "poll") == 0)
+        return;
+    memcpy(vol_last, now, sizeof now);
+    fprintf(stderr, "[EOD] volume %s t=%.2f: music on %u, music %.3f, announcer %.3f, effects %.3f;"
+            " live music %.3f, live effects %.3f\n", why, eod_now() - film_t0, now[0],
+            MEMF(0x290D84u), MEMF(0x290D78u), MEMF(0x290D98u), MEMF(0x21E924u), MEMF(0x21E934u));
+}
+
+extern void sub_000FFEE0_gen(void);
+void sub_000FFEE0(void)
+{
+    vol_trace = eod_opt("EOD_VOLUME_TRACE");
+    (void)film_on();    /* starts the clock the trace's times count from */
+    sub_000FFEE0_gen();
+    vol_log("loaded from save");
 }

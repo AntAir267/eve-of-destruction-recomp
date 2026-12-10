@@ -15,7 +15,8 @@ copy of the game; the build reads its `default.xbe` and generates the C on your 
 **Stage: early development. Not playable as a game yet; not tested by hand.**
 
 What works, tested only in automated headless runs (no window, no person playing):
-- It boots through the logos, the intro movies and the title screen.
+- It boots through the logos, the intro movies and the title screen. The films (logos, the
+  boot clip, the attract film, the menu's films) play with the right picture and colours.
 - Its menus work with a scripted controller: Action, Race, Single, a car, the Dennison
   track, into a Shortcut Race (3 laps, 14 cars).
 - The race renders at full width, with the game's own antialiasing.
@@ -41,9 +42,21 @@ Not done or not tested:
 
 `ANTBOX_PIN` names the AntBox commit this game builds and is tested against.
 
-It is AntBox's 2026-12-07 release, public commit `f95c18c`. Earlier public AntBox commits
-do not boot this game: it needs that release's fixes to thread IDs, memory allocation,
-file-path lookup and antialiased render targets.
+It is AntBox's 2026-12-09 release, public commit `3b5e7ab`. AntBox releases before
+2026-12-07 (public `f95c18c`) do not boot this game.
+
+## Options
+
+Off by default, so the game looks as it did on the Xbox. For now they are environment
+variables; they will move into the game's own options menu.
+
+- `EOD_SKIP_INTRO=1` skips the logo film and the clip after it, straight to "Press Start".
+- `EOD_CAR_DETAIL=max` keeps every car on its finest model at any distance.
+- `EOD_SHADOW_REACH=2` (up to `4`) makes car blob shadows and track decals fade out further away.
+
+These three come from CharlieSteal's Windows port of this game,
+[TDEOD-XBERecomp](https://github.com/CharlieSteal/TDEOD-XBERecomp), which also documented
+the game's film player.
 
 ## Building
 
