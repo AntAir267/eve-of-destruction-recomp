@@ -53,6 +53,7 @@ variables; they will move into the game's own options menu.
 - `EOD_SKIP_INTRO=1` skips the logo film and the clip after it, straight to "Press Start".
 - `EOD_CAR_DETAIL=max` keeps every car on its finest model at any distance.
 - `EOD_SHADOW_REACH=2` (up to `4`) makes car blob shadows and track decals fade out further away.
+- `RECOMP_DISPLAY_WIDESCREEN=1` turns on the game's own 16:9 mode: a wider 3D view, with menus and the race HUD kept at their 4:3 shape. One flaw is the game's own: the pre-race event panel shows stretched.
 
 These three come from CharlieSteal's Windows port of this game,
 [TDEOD-XBERecomp](https://github.com/CharlieSteal/TDEOD-XBERecomp), which also documented

@@ -696,3 +696,32 @@ void sub_000FFEE0(void)
     sub_000FFEE0_gen();
     vol_log("loaded from save");
 }
+
+/* ── Viewports, traced for testing (EOD_VIEWPORT_TRACE=1) ─────────────────
+ * 0x001C8DD0 D3DDevice_SetViewport (stdcall, one D3DVIEWPORT8*: X, Y,
+ * Width, Height as DWORDs, then MinZ, MaxZ floats) [guess: CharlieSteal's
+ * name; checked by this trace]. Each distinct viewport is logged once,
+ * up to 64, to see how the 16:9 menus are placed (DESIGN.md, Widescreen). */
+extern void sub_001C8DD0_gen(void);
+void sub_001C8DD0(void)
+{
+    static int on = -1;
+    static uint32_t seen[64][4];
+    static unsigned n;
+    uint32_t vp = MEM32(g_esp + 4), v[4];
+    unsigned i;
+    if (on < 0)
+        on = eod_opt("EOD_VIEWPORT_TRACE");
+    if (on && vp && n < 64) {
+        for (i = 0; i < 4; i++)
+            v[i] = MEM32(vp + i * 4);
+        for (i = 0; i < n && memcmp(seen[i], v, sizeof v); i++)
+            ;
+        if (i == n) {
+            memcpy(seen[n++], v, sizeof v);
+            fprintf(stderr, "[EOD] viewport #%u: x %u y %u w %u h %u z %.2f..%.2f (from 0x%08X)\n",
+                    n, v[0], v[1], v[2], v[3], MEMF(vp + 16), MEMF(vp + 20), MEM32(g_esp));
+        }
+    }
+    sub_001C8DD0_gen();
+}
