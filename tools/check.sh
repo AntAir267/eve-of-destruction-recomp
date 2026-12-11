@@ -48,15 +48,23 @@ if [[ -n "$last_hang" && -n "$race" && "$last_hang" -gt "$race" ]] \
         && ! sed -n "${last_hang}p" "$L" | grep -q 'resumed'; then
     fail+=("no flips in the race: $(sed -n "${last_hang}p" "$L")")
 fi
-# Full width: the race's right half must change between the last two dumps
-# (the race once drew a 320-wide viewport and left the right half frozen;
-# DESIGN.md, bring-up log 12). Needs ImageMagick's compare; skipped without.
+# Full width: the race's right half must change between some pair of the
+# last four dumps (the race once drew a 320-wide viewport and left the right
+# half frozen in every frame; DESIGN.md, bring-up log 12). One still pair is
+# fine, and so is little movement: a wrecked car ends the event on a
+# results screen where only its fire moves, about 1200 pixels (job
+# 20261210-195753-421). Needs ImageMagick's compare; skipped without.
 if command -v compare >/dev/null; then
-    mapfile -t last2 < <(ls "$OUT/fb"/*.bmp 2>/dev/null | tail -2)
-    if ((${#last2[@]} == 2)); then
-        moved=$(compare -metric AE -crop 320x448+320+16 "${last2[0]}" "${last2[1]}" null: 2>&1 | cut -d' ' -f1)
-        [[ "${moved%%.*}" =~ ^[0-9]+$ ]] && (( ${moved%%.*} < 1500 )) \
-            && fail+=("the race's right half did not change between the last two dumps ($moved pixels)")
+    mapfile -t last4 < <(ls "$OUT/fb"/*.bmp 2>/dev/null | tail -4)
+    if ((${#last4[@]} >= 2)); then
+        best=0
+        for ((k = 1; k < ${#last4[@]}; k++)); do
+            m=$(compare -metric AE -crop 320x448+320+16 "${last4[k-1]}" "${last4[k]}" null: 2>&1 | cut -d' ' -f1)
+            m=${m%%.*}
+            [[ "$m" =~ ^[0-9]+$ ]] && (( m > best )) && best=$m
+        done
+        (( best < 100 )) \
+            && fail+=("the race's right half did not change across the last ${#last4[@]} dumps (most $best pixels)")
     else
         fail+=("fewer than two frame dumps")
     fi
