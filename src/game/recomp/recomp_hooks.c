@@ -725,3 +725,110 @@ void sub_001C8DD0(void)
     }
     sub_001C8DD0_gen();
 }
+
+/* ── 2D camera callers, traced for testing (EOD_CAM_TRACE=1) ───────────────
+ * 0x131BD0 and 0x131920 set up the game's 2D camera (0x131920 divides its
+ * x by the 16:9 scale 0x2211E0 unless 0x2972A4 is set); 0x131FA0 sets the
+ * projection from a field of view and the same scale [verified: generated
+ * code, 2026-12-11]. Each distinct (function, caller) pair is logged once
+ * per state of the skip flag, with its time, to find which screen draws the event panel without them
+ * (DESIGN.md, Widescreen). */
+static void cam_log(const char *fn)
+{
+    static int on = -1;
+    static struct { const char *fn; uint32_t ret; uint8_t skip; } seen[256];
+    static unsigned n;
+    uint32_t ret = MEM32(g_esp);
+    unsigned i;
+    if (on < 0)
+        on = eod_opt("EOD_CAM_TRACE");
+    if (!on || n >= 256)
+        return;
+    for (i = 0; i < n; i++)
+        if (seen[i].fn == fn && seen[i].ret == ret && seen[i].skip == MEM8(0x2972A4))
+            return;
+    seen[n].fn = fn;
+    seen[n].skip = MEM8(0x2972A4);
+    seen[n++].ret = ret;
+    fprintf(stderr, "[EOD] cam %s from 0x%08X at t=%.2f (skip-scale %u, scale %.3f)\n",
+            fn, ret, eod_now(), MEM8(0x2972A4), MEMF(0x2211E0));
+}
+extern void sub_00131BD0_gen(void);
+void sub_00131BD0(void) { cam_log("2d-begin 131BD0"); sub_00131BD0_gen(); }
+extern void sub_00131920_gen(void);
+void sub_00131920(void) { cam_log("2d-camera 131920"); sub_00131920_gen(); }
+extern void sub_00131FA0_gen(void);
+void sub_00131FA0(void) { cam_log("projection 131FA0"); sub_00131FA0_gen(); }
+extern void sub_00132270_gen(void);
+void sub_00132270(void) { cam_log("pillarbox 132270"); sub_00132270_gen(); }
+
+/* ── Shader matrices, traced for testing (EOD_VSC_TRACE=1) ────────────────
+ * 0x1CA540 D3DDevice_SetVertexShaderConstant4 (ecx = register, edx = 16
+ * floats; register args) [verified: generated code]. Logged once per call
+ * path (register plus the code addresses found on the guest stack), with
+ * the matrix's x scale m[0], y scale m[5] and x offset m[3], to find the 2D
+ * path that ignores the 16:9 scale (DESIGN.md, Widescreen). */
+extern void sub_001CA540_gen(void);
+void sub_001CA540(void)
+{
+    static int on = -1;
+    static uint32_t seen[256][7];
+    static unsigned n;
+    uint32_t reg = g_ecx, m = g_edx, key[7] = {0};
+    unsigned i, k, found = 0;
+    if (on < 0)
+        on = eod_opt("EOD_VSC_TRACE");
+    if (on && m && n < 256) {
+        key[0] = reg;
+        for (k = 0; k < 64 && found < 6; k++) {
+            uint32_t v = MEM32(g_esp + k * 4);
+            if (v >= 0x11000 && v < 0x1E0000)
+                key[1 + found++] = v;
+        }
+        for (i = 0; i < n && memcmp(seen[i], key, sizeof key); i++)
+            ;
+        if (i == n) {
+            memcpy(seen[n++], key, sizeof key);
+            fprintf(stderr, "[EOD] vsc c%u m00 %.5f m11 %.5f m03 %.3f at t=%.2f; stack %06X %06X %06X %06X %06X %06X\n",
+                    reg, MEMF(m), MEMF(m + 20), MEMF(m + 12), eod_now(),
+                    key[1], key[2], key[3], key[4], key[5], key[6]);
+        }
+    }
+    sub_001CA540_gen();
+}
+
+/* The other two constant uploads, traced the same way (EOD_VSC_TRACE=1):
+ * 0x1CA4E0 SetVertexShaderConstant1 (ecx register, edx 4 floats) and
+ * 0x1CA5F0 SetVertexShaderConstantNotInlineFast (ecx register, edx data,
+ * [esp+4] count of 4-float constants) [verified: generated code]. */
+static void vsc_log(const char *fn, uint32_t reg, uint32_t m, uint32_t count)
+{
+    static int on = -1;
+    static uint32_t seen[256][8];
+    static unsigned n;
+    uint32_t key[8] = {0};
+    unsigned i, k, found = 0;
+    if (on < 0)
+        on = eod_opt("EOD_VSC_TRACE");
+    if (!on || !m || n >= 256)
+        return;
+    key[0] = reg;
+    key[1] = count;
+    for (k = 0; k < 64 && found < 6; k++) {
+        uint32_t v = MEM32(g_esp + k * 4);
+        if (v >= 0x11000 && v < 0x1E0000)
+            key[2 + found++] = v;
+    }
+    for (i = 0; i < n && memcmp(seen[i], key, sizeof key); i++)
+        ;
+    if (i < n)
+        return;
+    memcpy(seen[n++], key, sizeof key);
+    fprintf(stderr, "[EOD] %s c%u x%u: %.5f %.5f %.5f %.5f at t=%.2f; stack %06X %06X %06X %06X %06X %06X\n",
+            fn, reg, count, MEMF(m), MEMF(m + 4), MEMF(m + 8), MEMF(m + 12), eod_now(),
+            key[2], key[3], key[4], key[5], key[6], key[7]);
+}
+extern void sub_001CA4E0_gen(void);
+void sub_001CA4E0(void) { vsc_log("vsc1", g_ecx, g_edx, 1); sub_001CA4E0_gen(); }
+extern void sub_001CA5F0_gen(void);
+void sub_001CA5F0(void) { vsc_log("vscN", g_ecx, g_edx, MEM32(g_esp + 4)); sub_001CA5F0_gen(); }
