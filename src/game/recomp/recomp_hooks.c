@@ -360,8 +360,9 @@ void sub_00025930(void)
  * stick X, Y (+0xE, +0x10), right stick (+0x12, +0x14).
  * With EOD_AUTOPILOT, during a race the driver's throttle (RT), brake (LT)
  * and steering (left stick X) replace what the pad says. */
-static int vol_trace;
+static int vol_trace = -1;
 static void vol_log(const char *why);
+static int eod_opt(const char *name);
 extern void sub_001DCC92_gen(void);
 
 void sub_001DCC92(void)
@@ -374,6 +375,8 @@ void sub_001DCC92(void)
     int wrote = 0;
 
     sub_001DCC92_gen();
+    if (vol_trace < 0)
+        vol_trace = eod_opt("EOD_VOLUME_TRACE");
     if (vol_trace)
         vol_log("poll");
     if (ap.on && g_eax == 0 && state && eod_now() - ap.last_hud < 0.5) {
@@ -660,7 +663,8 @@ void sub_00111F20(void) { shadow_call(sub_00111F20_gen); }
  *   0x0021E924  the live music level, 0x0021E934 the live effects level,
  *   0x00290D98  the effects slider [guess: CharlieSteal]
  * Logged at the load and whenever one of them changes (polled from the
- * controller read, which runs every frame). */
+ * controller read, which runs every frame). LOAD on the main menu does not
+ * call 0xFFEE0 [verified: trace, 2026-12-10]; OPTIONS does, on opening. */
 static uint32_t vol_last[6];
 
 static void vol_log(const char *why)
@@ -669,7 +673,7 @@ static void vol_log(const char *why)
                                     0x21E924u, 0x21E934u };
     uint32_t now[6];
     int i, changed = 0;
-    if (!vol_trace)
+    if (vol_trace <= 0)
         return;
     for (i = 0; i < 6; i++) {
         now[i] = i == 0 ? MEM8(va[i]) : MEM32(va[i]);
@@ -686,7 +690,8 @@ static void vol_log(const char *why)
 extern void sub_000FFEE0_gen(void);
 void sub_000FFEE0(void)
 {
-    vol_trace = eod_opt("EOD_VOLUME_TRACE");
+    if (vol_trace < 0)
+        vol_trace = eod_opt("EOD_VOLUME_TRACE");
     (void)film_on();    /* starts the clock the trace's times count from */
     sub_000FFEE0_gen();
     vol_log("loaded from save");
