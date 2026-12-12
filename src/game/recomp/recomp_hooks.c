@@ -794,6 +794,23 @@ void sub_001CA540(void)
                     key[1], key[2], key[3], key[4], key[5], key[6]);
         }
     }
+    {   /* EOD_VSC_SQUEEZE=1 (testing only): halve the x row of every matrix
+         * uploaded here, to see which drawings go through these matrices. */
+        static int sq = -1;
+        if (sq < 0)
+            sq = eod_opt("EOD_VSC_SQUEEZE");
+        if (sq && m) {
+            uint32_t keep[4];
+            for (i = 0; i < 4; i++) {
+                keep[i] = MEM32(m + i * 4);
+                MEMF(m + i * 4) = MEMF(m + i * 4) * 0.5f;
+            }
+            sub_001CA540_gen();
+            for (i = 0; i < 4; i++)
+                MEM32(m + i * 4) = keep[i];
+            return;
+        }
+    }
     sub_001CA540_gen();
 }
 
