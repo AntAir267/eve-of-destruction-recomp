@@ -11,8 +11,7 @@ EOD="$(cd "$(dirname "$0")" && pwd)"
 PIN="$(cut -c1-8 "$EOD/ANTBOX_PIN")"
 TK="${XBOXRECOMP_DIR:-$EOD/../antbox-pinned-$PIN}"
 [[ -n "${XBOXRECOMP_DIR:-}" || -d "$TK" ]] || TK="$(cd "$EOD/.." && pwd)/antbox"
-S="${EOD_SYSROOT:-$EOD/../doublesteal2-recomp/work/sysroot/usr}"
-[[ -d "$S" ]] || S=/usr
+S="${EOD_SYSROOT:-/usr}"
 B="${EOD_BUILD_DIR:-$EOD/build/linux}"
 # Reconfigure when the toolkit tree changed (a pin move), so the build never
 # keeps the old runtime (Maximum Chase's lesson, ANTBOX.md).

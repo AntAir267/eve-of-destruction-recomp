@@ -1,0 +1,10 @@
+{
+  "auto": false,
+  "sites": [
+    {
+      "va": "0x001CE640",
+      "note": "D3D's wait in 0x001CE620: sets 0x100410 bit 16 and spins until the GPU side clears it; the runtime's ack wakes it"
+    }
+  ],
+  "exclude": []
+}

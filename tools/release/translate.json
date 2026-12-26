@@ -1,0 +1,7 @@
+{
+  "files": ["config/seed_functions.json", "config/manual_functions.json", "config/spin_waits.json", "src/game/recomp/recomp_hooks.c"],
+  "disasm": ["--seed-functions", "{config}/seed_functions.json"],
+  "func_id": ["--xdk-sigs", "--xdk-min-confidence", "medium"],
+  "recomp": ["--split", "250", "--manual-functions", "{config}/manual_functions.json",
+             "--exclude-manual", "{config}/recomp_hooks.c", "--spin-waits", "{config}/spin_waits.json"]
+}

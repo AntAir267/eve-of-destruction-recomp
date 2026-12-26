@@ -8,7 +8,8 @@
 # in tools/look-ref.txt: it can't rebuild the picture, so it is safe in git.
 # The pictures are the menu route's 3rd, 5th, 13th and 21st second: the same
 # four were pixel-identical across releases e67522f2 and 808a512d, where other
-# seconds differ with the menu animation.
+# seconds differ with the menu animation. The run is 30 s: at 24 a busy PC ended before picture 21
+# (2026-12-23, a false failure in the antbox-20261222 move).
 #
 # Usage: tools/look_check.sh [BIN]            (default bin-smoke/eod)
 #        tools/look_check.sh --update [BIN]   rewrite look-ref.txt from this run
@@ -24,7 +25,7 @@ FRAMES=(3 5 13 21)
 [[ -x "$BIN" ]] || { echo "no binary at $BIN"; exit 1; }
 command -v convert >/dev/null || { echo "needs ImageMagick's convert"; exit 1; }
 
-tools/shots.sh look 24 \
+tools/shots.sh look 30 \
   '3000:start:200,6000:start:200,9000:a:200,12000:a:200,15000:a:200,18000:a:200' "$BIN" >/dev/null
 fp() {   # one picture -> 192 gray values on one line
     convert "$1" -resize '16x12!' -colorspace Gray -depth 8 txt:- 2>/dev/null \

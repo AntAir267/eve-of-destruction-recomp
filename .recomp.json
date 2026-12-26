@@ -30,5 +30,5 @@
     "Playing it and reporting bugs",
     "Testing on other graphics cards"
   ],
-  "notes": "Early development, not playable as a game yet and not played by hand. Checked only by script: it boots, the films play, it goes through the menus into a race, and an automated test driver drives for 150 s with no crash, on NVIDIA and AMD GPUs. Not tested: play with a controller in a window, sound by ear, saves, career, split screen, other tracks. Optional: skip the intro films, finest car models, longer shadows (from CharlieSteal's TDEOD-XBERecomp). Linux only. Built on AntBox 3b5e7ab. Needs your own copy of the game."
+  "notes": "Alpha, not properly played by hand yet. Shown by scripted tests on NVIDIA and a Steam Deck: whole races finish, and a new career finishes its first event, saves, and loads after a restart. Display settings are in the game's own menu. Not tried: a career beyond the first event, feel and sound with a real controller, split screen, most tracks and event types. Linux only. Needs your own copy of the game (USA disc)."
 }

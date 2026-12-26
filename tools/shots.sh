@@ -23,6 +23,11 @@ RECOMP_PAD_SCRIPT="$SCRIPT" RECOMP_HANG_WATCHDOG=30 \
     timeout -s INT "$SECS" "$BIN" --headless --game-dir "$GAME" --save-dir "$SAVES" \
     > "$OUT/run.log" 2>&1
 if command -v mogrify >/dev/null; then
-    mogrify -format png -resize 50% "$OUT"/*.bmp 2>/dev/null && rm -f "$OUT"/*.bmp
+    # EOD_SHOTS_FULL=1 keeps the full-size picture (to measure proportions); default is half size.
+    if [[ "${EOD_SHOTS_FULL:-0}" == 1 ]]; then
+        mogrify -format png "$OUT"/*.bmp 2>/dev/null && rm -f "$OUT"/*.bmp
+    else
+        mogrify -format png -resize 50% "$OUT"/*.bmp 2>/dev/null && rm -f "$OUT"/*.bmp
+    fi
 fi
 echo "shots: $(ls "$OUT" | grep -c '^s') in $OUT"

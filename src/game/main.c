@@ -42,6 +42,7 @@
 #include <execinfo.h>
 
 #include <xbox/xboxrecomp.h>
+#include "settings.h"
 #include "video/video_player.h"     /* xbox_HostWindowMain */
 #include "usb/ohci.h"               /* xbox_OhciInit */
 #include "platform/recomp_env.h"    /* recomp_env */
@@ -308,6 +309,7 @@ void xbox_InputSetPlayers(int players);         /* input_map.h */
 static void env_default(const char *name, const char *value)
 {
     setenv(name, value, 0);
+    eod_settings_default(name, value);
 }
 
 /* What this title needs from the runtime: what MA2 needed (same XDK),
@@ -357,6 +359,28 @@ static void absolute(char *out, size_t n, const char *path)
         snprintf(out, n, "%s/%s", cwd, path);
 }
 
+/* The main menu's QUIT (pc_menu.c): as closing the window, the way the F1
+ * menu's Quit game goes (AntBox overlay_ui.cpp, quit_now): settings written
+ * by the caller, then SDL_QUIT for the window layer's ordinary end (pads
+ * stopped, saves waited for, exit(0)). Headless there is no window loop to
+ * take it. SDL_PushEvent is declared here (the event is a 56-byte union,
+ * SDL_QUIT is 0x100) so this file needs no SDL headers. */
+extern int SDL_PushEvent(void *event);
+void eod_quit(const char *why)
+{
+    uint32_t ev[16];
+
+    recomp_quit_request(why);
+    if (!getenv("RECOMP_HEADLESS")) {
+        memset(ev, 0, sizeof ev);
+        ev[0] = 0x100u;
+        if (SDL_PushEvent(ev) >= 0)
+            return;
+    }
+    fflush(stderr);
+    exit(0);
+}
+
 int main(int argc, char **argv)
 {
     const char *game = EOD_GAME_DIR, *save = NULL;
@@ -394,6 +418,8 @@ int main(int argc, char **argv)
     }
     snprintf(s_xbe_path, sizeof s_xbe_path, "%s/default.xbe", s_game_dir);
 
+    /* settings.toml beside the saves, under what the environment sets. */
+    eod_settings_init(s_save_dir);
     runtime_defaults();
 #if defined(EOD_HAVE_ENHANCE)
     /* After the defaults (the environment wins over the file, the file over
@@ -401,6 +427,7 @@ int main(int argc, char **argv)
     xbox_enhance_init(recomp_exe_dir(), NULL);
     enhance_cfg_report_unused();
 #endif
+    eod_settings_finish();
 
     /* With RECOMP_FB_WINDOW set this opens the framebuffer window on the
      * main thread and runs the boot on a second one; otherwise it just

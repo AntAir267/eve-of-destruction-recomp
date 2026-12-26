@@ -1,0 +1,88 @@
+# Eve of Destruction's release, for the AntTools packager (release/README.md)
+name = "eve-of-destruction-recomp"
+title = "Test Drive: Eve of Destruction: Recompiled"
+comment = "The 2004 Xbox demolition racer, rebuilt from your own disc"
+categories = "Game;"
+file_stem = "Eve_of_Destruction_Recompiled"
+version_file = "tools/release/VERSION"
+version_line = "eod {date} {commit} toolkit {toolkit}|{version}"
+icon = "assets/icon.png"
+glibc = "2.38"                      # (the runtime is built on Ubuntu 24.04)
+kit = 3
+hook = "tools/release/build.sh"
+profile = "antbox"
+newer_cpu = ["lib/libcrypto.a"]     # (OpenSSL chooses its code by the processor at run time)
+parts = ["python", "capstone", "zig", "sdl3"]
+game_manifest = "tools/release/files.manifest"
+never = ["*.xbe", "*.trk", "*.car", "*.res", "*.bik", "*.iso", "*.xiso", "gen/*", "*.pyc"]
+
+# the clean-machine test
+smoke_gpu = true
+user_env = "EOD_USER"
+env_prefix = "RECOMP_"
+setup = ["--setup-from", "{game}", "--no-launch"]
+built = "bin/eod"
+setup_minutes = 40
+
+[toolkit]
+repo = "antbox"
+pin = "ANTBOX_PIN"
+to = "third_party/antbox"
+
+[launcher]
+about = "Test Drive: Eve of Destruction, the 2004 Xbox game, rebuilt for today's computers. It needs your own copy: this builds the game from it, once, on this computer."
+hint = "Show it your copy: a disc image (.iso) or a folder with the disc's files (default.xbe and data)."
+user = "eod-native"
+need = ["default.xbe", "data/overlays.res"]
+find = ["eve of destruction"]
+file_label = "Choose the disc image (.iso, .xiso)"
+file_types = "iso;xiso"
+folder_label = "Choose a folder with the disc's files"
+manifest = "tools/release/files.manifest"
+steps = [["translating it to C, on this computer (a minute or two)", "tools/translate.py", "{game}/default.xbe", "{build}"]]
+compile = ["{build}/gen/*.c"]
+cflags = ["-std=gnu11", "-O2", "-DNDEBUG", "-w", "-fno-sanitize=undefined", "-fPIE", "-D_GNU_SOURCE", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN",
+          "-include", "{bundle}/include/xr_log.h", "-I", "{bundle}/include", "-I", "{build}/gen"]
+copy = [["lib/*.so.*", "bin/lib"]]
+program = "bin/eod"
+run = ["--game-dir", "{game}", "--save-dir", "{user}/save"]
+
+[smoke]
+cmd = ["tools/check.sh", "{bin}"]
+env = { EOD_GAME_DIR = "{user}/game" }
+pass = ["EOD_*"]
+log = "work/check/run.log"
+expect = '^\[vulkan\] device up: '
+refuse = 'software renderer|no Vulkan device|staying on the CPU'
+minutes = 6
+[relaunch]
+args = ["--headless"]
+minutes = 5
+
+[licences.game]
+claims = ["lib/game/", "lib/libxbox_*.a", "lib/libplatform.a", "lib/librecomp_env.a", "lib/LINK", "include/", "tools/", "VERSION"]
+also = ["LICENSE", "antbox-LICENSE", "antbox-NOTICE"]
+[licences.musl]
+claims = ["lib/librecomp_musl_math.a"]
+also = ["musl-COPYRIGHT.txt"]
+[licences.sdl2]
+claims = ["lib/libSDL2-2.0.so.0", "lib/stubs/"]
+also = ["SDL2-LICENSE.txt"]
+[licences.openssl]
+claims = ["lib/libcrypto.a"]
+also = ["openssl-copyright.txt"]
+[licences.glslang]
+claims = ["lib/libglslang*.a"]
+also = ["glslang-copyright.txt"]
+[licences.spirv-tools]
+claims = ["lib/libSPIRV-Tools*.a"]
+also = ["spirv-tools-copyright.txt"]
+[licences.libepoxy]
+claims = ["lib/libepoxy.so.0"]
+also = ["libepoxy-copyright.txt"]
+[licences.gcc]
+claims = ["lib/libstdc++.a", "lib/libgcc_eh.a"]
+also = ["libstdc++-copyright.txt"]
+[licences.sdl3]
+claims = []
+also = ["SDL3-LICENSE.txt"]

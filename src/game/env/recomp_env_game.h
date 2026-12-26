@@ -9,8 +9,10 @@
 #ifndef EOD_RECOMP_ENV_GAME_H
 #define EOD_RECOMP_ENV_GAME_H
 
-/* No title keys yet. */
-#define RECOMP_ENV_GAME_KEYS(X)
+#define RECOMP_ENV_GAME_KEYS(X) \
+    X(EOD_SKIP_INTRO,   CONFIG, "EOD_SKIP_INTRO",   NULL, "1: no logo films at the start; 0 (default): as the console (game.skip_intro)") \
+    X(EOD_CAR_DETAIL,   CONFIG, "EOD_CAR_DETAIL",   NULL, "max: every car keeps its finest model; 0 (default): as the console (game.car_detail)") \
+    X(EOD_SHADOW_REACH, CONFIG, "EOD_SHADOW_REACH", NULL, "1 (default) to 4: how far shadows and tyre marks are drawn (game.shadow_reach)")
 
 /* APU_DSP_ACK: DirectSound waits on the DSP's command doorbell; the runtime
  *   acknowledges it where it finds it (as MA2, same XDK DSOUND).

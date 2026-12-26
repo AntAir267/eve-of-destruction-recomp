@@ -9,12 +9,18 @@ file(GLOB RECOMP_GEN_SOURCES CONFIGURE_DEPENDS "${EOD_GEN_DIR}/*.c")
 
 add_executable(eod
     main.c
+    settings.c
+    pc_menu.c
     recomp/recomp_manual.c
     recomp/recomp_hooks.c
     ${RECOMP_GEN_SOURCES}
 )
 
 target_link_libraries(eod PRIVATE xboxrecomp)
+# The settings overlay's store: settings.toml (settings.c) and the menu rows (pc_menu.c).
+if(TARGET xbox_overlay)
+    target_compile_definitions(eod PRIVATE XBOXRECOMP_HAVE_OVERLAY=1)
+endif()
 if(TARGET xbox_enhance)
     target_compile_definitions(eod PRIVATE EOD_HAVE_ENHANCE)
     target_include_directories(eod PRIVATE ${XBOXRECOMP_DIR}/src/enhance)

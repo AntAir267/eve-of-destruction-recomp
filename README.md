@@ -1,4 +1,4 @@
-# Test Drive: Eve of Destruction — native Linux port (work in progress)
+# Test Drive: Eve of Destruction — native Linux port (alpha)
 
 A static recompilation of the Xbox game *Test Drive: Eve of Destruction* (Monster Games /
 Atari, 2004, USA release) to native x86-64 Linux with a Vulkan renderer. The game's
@@ -10,59 +10,46 @@ This repository holds only the per-game work: build scripts, function seeds, the
 setup and a few hooks. It holds **no game files and no generated code**. You need your own
 copy of the game; the build reads its `default.xbe` and generates the C on your machine.
 
+## Try it
+
+The download is a Linux AppImage. It contains nothing of the game: you show it your own copy of the USA Xbox disc (a disc image
+or a folder with the disc's files), and it builds the game from that on your computer, once. You need a 64-bit Linux from 2024 or
+later (glibc 2.38) and a graphics driver with Vulkan 1.3. There is no Windows download yet.
+
 ## How far it is
 
-**Stage: early development. Not playable as a game yet; not tested by hand.**
+**Stage: alpha. As far as we know, nobody has properly played it by hand yet.** What follows comes from scripted test runs. If you
+play it, you are one of the first real testers, and reports are very welcome.
 
-What works, tested only in automated headless runs (no window, no person playing):
-- It boots through the logos, the intro movies and the title screen. The films (logos, the
-  boot clip, the attract film, the menu's films) play with the right picture and colours.
-- Its menus work with a scripted controller: Action, Race, Single, a car, the Dennison
-  track, into a Shortcut Race (3 laps, 14 cars).
-- The race renders at full width, with the game's own antialiasing.
-- An automated test driver (in `src/game/recomp/recomp_hooks.c`, on only when
-  `EOD_AUTOPILOT=1`) drives the race for 150 seconds with no crash.
-  It covers about 600–800 m, then usually gets stuck on a sharp corner; it does not finish laps.
+Shown by the tests:
+- It starts, plays its films and goes through its menus into races.
+- Whole races finish, with the game's own computer driver in the player's car: the results and points show and the next event
+  starts.
+- A new career finished its first event (the race to the track and three races), and money and rank went up. It was saved, the
+  game restarted, and the save loaded with the same numbers. Tested on an NVIDIA card and on a Steam Deck.
+- In a test race on a Steam Deck it held 60 frames a second at up to 1920x1440.
 
-That check (`tools/check.sh`) passed on the pinned AntBox release (2026-12-09) on an NVIDIA
-GTX 1060 (with Vulkan validation, no errors) and an old AMD Radeon R7 240, and before that
-on an NVIDIA RTX 3060 and an AMD integrated laptop GPU (RDNA 3.5).
+Not tried by anyone:
+- A career beyond its first event.
+- How it feels to drive with a real controller, and how it sounds.
+- Split screen, most of the tracks and cars, and most of the event types.
 
-Not done or not tested:
-- **Nobody has played it in a window with a real controller yet.** Controls, feel and
-  frame pacing are unchecked.
-- **Sound has not been checked by ear.**
-- Saving and loading, career mode, multiplayer / split screen, and the rest of the
-  tracks, cars and modes have not been tried.
-- The game asks to restart itself at boot; a workaround skips that for now.
-- No options menu, no custom soundtracks, no graphics enhancements yet.
-- Linux only. No Windows or Steam Deck build yet.
+Known faults:
+- In 16:9, the panel before a race is stretched. The original does this too.
+- Above the original resolution, a thin black column shows at the left edge of the picture.
 
-## Toolkit version
+## Settings
 
-`ANTBOX_PIN` names the AntBox commit this game builds and is tested against.
+OPTIONS, SETUP, DISPLAY in the game's own menu: resolution, 4:3, 16:9 or 16:10, smoothing, filtering, skipping the intro, car
+detail and shadow distance. The game starts with the original's look. QUIT is on the main menu (B).
 
-It is AntBox's 2026-12-09 release, public commit `3b5e7ab`. AntBox releases before
-2026-12-07 (public `f95c18c`) do not boot this game.
-
-## Options
-
-Off by default, so the game looks as it did on the Xbox. For now they are environment
-variables; they will move into the game's own options menu.
-
-- `EOD_SKIP_INTRO=1` skips the logo film and the clip after it, straight to "Press Start".
-- `EOD_CAR_DETAIL=max` keeps every car on its finest model at any distance.
-- `EOD_SHADOW_REACH=2` (up to `4`) makes car blob shadows and track decals fade out further away.
-- `RECOMP_DISPLAY_WIDESCREEN=1` turns on the game's own 16:9 mode: a wider 3D view, with menus and the race HUD kept at their 4:3 shape. One flaw is the game's own: the pre-race event panel shows stretched.
-
-These three come from CharlieSteal's Windows port of this game,
-[TDEOD-XBERecomp](https://github.com/CharlieSteal/TDEOD-XBERecomp), which also documented
-the game's film player.
+Skipping the intro, full car detail and longer shadows come from CharlieSteal's Windows port of this game,
+[TDEOD-XBERecomp](https://github.com/CharlieSteal/TDEOD-XBERecomp), which also documented the game's film player.
 
 ## Building
 
 You need Linux x86-64, clang 20 with lld, CMake, Ninja, Python 3, glslangValidator, the
-SDL2 and Vulkan development files, and a Vulkan 1.2 GPU driver.
+SDL2 and Vulkan development files, and a Vulkan 1.3 GPU driver.
 
 1. Put AntBox beside this checkout, at the pinned commit:
    ```bash
@@ -86,8 +73,8 @@ SDL2 and Vulkan development files, and a Vulkan 1.2 GPU driver.
 Generated code only builds against the AntBox commit that generated it, so run
 `./regen.sh` again after moving AntBox.
 
-`tools/check.sh` is the automated check described above (headless, 150 s; it needs the built
-binary and the game files).
+`ANTBOX_PIN` names the AntBox commit this game is built and tested against; use that one. `tools/career_check.sh` plays the
+first career event without a window, saves, restarts and loads (about 13 minutes); it needs the built game and the game files.
 
 ## Legal
 

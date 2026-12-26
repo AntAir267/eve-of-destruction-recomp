@@ -6,6 +6,7 @@
  *
  * For testing: race telemetry and a test driver (EOD_TELEMETRY,
  * EOD_AUTOPILOT), and the film trace (EOD_FILM_TRACE, EOD_FILM_SHOTS).
+ * EOD_GAME_DRIVER lets the game's own AI drive the player's car.
  * Options, off by default: EOD_SKIP_INTRO, EOD_CAR_DETAIL, EOD_SHADOW_REACH
  * (from CharlieSteal's TDEOD-XBERecomp). With none of these set, every hook
  * only calls the game's own code.
@@ -22,6 +23,7 @@
 #include <math.h>
 
 #include "recomp_types.h"
+#include "platform/recomp_env.h"   /* the settings as they stand: getenv misses a change made in the menu */
 
 /* ── What the race exposes [DESIGN.md, "Race telemetry"] ──────────────────
  *
@@ -46,6 +48,8 @@
 /* Reverse is B [verified: 2026-11-30, LT alone, LT+X and LT+Y never
  * backed the car up; LT+B went to -4.5 m/s within a second]. */
 #define EOD_TRAIL_MAX 4096
+
+static int eod_opt(const char *name);
 
 static double eod_now(void)
 {
@@ -304,6 +308,53 @@ static void eod_autopilot(uint32_t car, double now)
  * =2 also dumps the car's first 0x200 bytes as floats every 5 s. */
 extern void sub_00025930_gen(void);
 
+/* EOD_GAME_DRIVER=1 (testing): the game's own racing AI drives the player's car. Every player car holds an
+ * AIDriver beside its PlayerDriver, and the game has a byte that picks the AI [verified: disassembly 0x00068530,
+ * read there only and never written]. Only events with an AIDriver (race kinds) can be driven this way: arena
+ * events pair the player with a ParkDriver. */
+#define EOD_AI_DRIVES_PLAYER 0x002BEF40u
+#define EOD_RACERS           0x00287A60u   /* a race record per car, by the car's number */
+#define EOD_CAR_NUMBER       0x1D8u
+#define EOD_EVENT_KIND       0x0024B6B4u
+#define EOD_KIND_ROAMING     0x08000226u   /* driving round the town between career events */
+/* The drive to the track before a career event: until the player pulls up beside the waiting rival and answers the
+ * challenge, every AI holds at 0 mph, the player's too, so the test driver does that part [verified: 0x00034820 gives
+ * the AIs their speed by this phase; 0x000342B0 steps it; career run of 2026-12-24 stood still in phase 0]. */
+#define EOD_EVENT_FLAGS      0x0024B680u   /* bit 10: the event starts with that drive */
+#define EOD_ROAD_PHASE       0x00249A38u   /* 0 reach the rival, 1 the challenge (A takes it, B gives up), 2 countdown, 4 race, 5 result, 6 over */
+#define EOD_ROAD_RIVAL       0x00249A28u   /* the rival's entry; its car number at +8 */
+#define EOD_CARS_BY_NUMBER   0x002848C0u
+static int game_driver, road_press_a;
+static int eod_road_phase(void) { return (MEM32(EOD_EVENT_FLAGS) >> 10) & 1 ? (int)MEM32(EOD_ROAD_PHASE) : 6; }
+
+static void eod_road_driver(uint32_t car, double now)
+{
+    static double next;
+    uint32_t rival = MEM32(EOD_ROAD_RIVAL), to = rival && MEM32(rival + 8) < 20 ? MEM32(EOD_CARS_BY_NUMBER + MEM32(rival + 8) * 4) : 0;
+    float want = 0, fwd = 0, lat = 0, s, speed = memf(car + EOD_CAR_SPEED);
+    int phase = eod_road_phase();
+
+    if (to && phase == 0) {
+        float dx = memf(to + EOD_CAR_POS) - memf(car + EOD_CAR_POS), dz = memf(to + EOD_CAR_POS + 8) - memf(car + EOD_CAR_POS + 8);
+        /* 3 m beside the rival */
+        dx += 3.0f * memf(to + EOD_CAR_RIGHT) * (float)ap.sign; dz += 3.0f * memf(to + EOD_CAR_RIGHT + 8) * (float)ap.sign;
+        fwd = dx * memf(car + EOD_CAR_FWD) + dz * memf(car + EOD_CAR_FWD + 8);
+        lat = dx * memf(car + EOD_CAR_RIGHT) + dz * memf(car + EOD_CAR_RIGHT + 8);
+        want = fwd > 60 ? 18.0f : fwd > 1 ? 2.0f + fwd * 0.2f : 0;
+    }
+    s = atan2f(lat, fwd > 5 ? fwd : 5) * 2.0f * (float)ap.sign;
+    ap.steer = (int16_t)((s > 1 ? 1 : s < -1 ? -1 : s) * 32767.0f);
+    ap.throttle = speed < want ? 200 : 0;
+    ap.brake = speed > want + 1.0f ? 255 : 0;
+    ap.buttons = 0; ap.reversing = 0;
+    road_press_a = phase == 1 && now - floor(now) < 0.25;
+    if (now >= next) {
+        fprintf(stderr, "[EOD] road to the track: phase=%d rival %.0f m ahead, %.1f m aside, speed %.1f m/s\n", phase, fwd, lat, speed);
+        next = now + 1.0;
+    }
+}
+static int eod_kind_has_ai(void) { return (MEM32(EOD_EVENT_KIND) >> 8) & 1; }   /* [verified: 0x00067A70 tests ah,1] */
+
 void sub_00025930(void)
 {
     static int level = -1;
@@ -314,18 +365,47 @@ void sub_00025930(void)
         const char *sg = getenv("EOD_AP_SIGN");
         level = e ? atoi(e) : 0;
         ap.on = a && *a && *a != '0';
+        game_driver = eod_opt("EOD_GAME_DRIVER");
         ap.sign = sg && atoi(sg) < 0 ? -1 : 1;
     }
-    if (level > 0 || ap.on) {
+    if (level > 0 || ap.on || game_driver) {
         uint32_t ctx = MEM32(EOD_RACE_CTX);
         uint32_t car = ctx ? MEM32(ctx + EOD_CTX_PLAYERCAR) : 0;
         double now = eod_now();
 
         if (!t0)
             t0 = now;
+        if (game_driver) {      /* arena events have no AIDriver for the player: our own test driver there */
+            int road = eod_kind_has_ai() && eod_road_phase() < 2;
+            road_press_a = 0;
+            MEM8(EOD_AI_DRIVES_PLAYER) = eod_kind_has_ai() && !road;
+            ap.on = road || (!eod_kind_has_ai() && MEM32(EOD_EVENT_KIND) != EOD_KIND_ROAMING);
+            if (road && car && eod_carlike(car)) eod_road_driver(car, now);
+        }
         if (car && eod_carlike(car)) {
+            uint32_t rec = MEM32(car + EOD_CAR_NUMBER) < 64 ? MEM32(EOD_RACERS + MEM32(car + EOD_CAR_NUMBER) * 4) : 0;
             ap.last_hud = now;
-            if (ap.on)
+            if (level > 0 && now >= next && rec) {
+                static double way; static float lx, lz; static uint32_t of;
+                float x = memf(car + EOD_CAR_POS), z = memf(car + EOD_CAR_POS + 8);
+                if (of == car) way += hypotf(x - lx, z - lz);
+                lx = x; lz = z; of = car;
+                fprintf(stderr, "[EOD] race kind=0x%X session=%u clock=%.1f no=%u way=%.0f r14=%d r18=%d r20=%d r24=%g r2c=%d r34=%d"
+                        " r38=%d r50=%d r54=%d r68=%d r6c=%d r8c=%08X", MEM32(EOD_EVENT_KIND), MEM32(ctx + 4), memf(ctx + 0x10),
+                        MEM32(car + EOD_CAR_NUMBER), way, MEM32(rec + 0x14), MEM32(rec + 0x18), MEM32(rec + 0x20), memf(rec + 0x24),
+                        MEM32(rec + 0x2C), MEM32(rec + 0x34), MEM32(rec + 0x38), MEM32(rec + 0x50), MEM32(rec + 0x54),
+                        MEM32(rec + 0x68), MEM32(rec + 0x6C), MEM32(rec + 0x8C));
+                {   /* what the HUD goes by for this player, and everyone's laps and places */
+                    uint32_t me = MEM32(ctx + 0x30), k, o;
+                    fprintf(stderr, " road=%d state=%d stuck=%d hud", eod_road_phase(), me ? MEM32(me + 0x50) : -1, me ? MEM32(me + 0x6C) : -1);
+                    for (k = 0; me && k < 0x50; k += 4) fprintf(stderr, " %X", MEM32(me + k));
+                    fprintf(stderr, " all");
+                    for (k = 0; k < 20; k++)
+                        if ((o = MEM32(EOD_RACERS + k * 4)) != 0) fprintf(stderr, " %d/%d", MEM32(o + 0x34), MEM32(o + 0x38));
+                    fprintf(stderr, "\n");
+                }
+            }
+            if (ap.on && !(game_driver && eod_kind_has_ai()))
                 eod_autopilot(car, now);
             if (level > 0 && now >= next) {
                 fprintf(stderr, "[EOD] t=%.1f car=0x%08X speed=%.1f mph dist=%.0f m"
@@ -362,7 +442,6 @@ void sub_00025930(void)
  * and steering (left stick X) replace what the pad says. */
 static int vol_trace = -1;
 static void vol_log(const char *why);
-static int eod_opt(const char *name);
 extern void sub_001DCC92_gen(void);
 
 void sub_001DCC92(void)
@@ -384,11 +463,15 @@ void sub_001DCC92(void)
         MEM8(state + 4 + 2 + 7) = ap.throttle;  /* RT */
         MEM16(state + 4 + 0xA) = (uint16_t)ap.steer;
         MEM8(state + 4 + 2 + 1) = ap.reversing ? 255 : 0;   /* B */
+        if (road_press_a) MEM8(state + 4 + 2 + 0) = 255;    /* A */
         /* Start (0x0010) is swallowed while the driver drives: a scripted
          * press meant for the menus would pause the race. */
         MEM16(state + 4) = (uint16_t)((MEM16(state + 4) & ~0x0010u) | ap.buttons);
         wrote = 1;
     }
+    /* The game's AI is driving: a Start meant for the results screens would pause the race. */
+    if (game_driver && eod_kind_has_ai() && g_eax == 0 && state && eod_now() - ap.last_hud < 0.5)
+        MEM16(state + 4) &= (uint16_t)~0x0010u;
     calls++;
     if (ap.on && getenv("EOD_AP_DEBUG") && eod_now() >= next_log) {
         fprintf(stderr, "[EOD] XInputGetState #%u handle=0x%08X rc=0x%X wrote=%d"
@@ -589,13 +672,20 @@ void sub_001D6E50(void)
 static int car_detail = -1;
 static float shadow_reach = -1;
 
+/* The menu changed one of the two (settings.c): read them again. */
+void eod_graphics_options_changed(void)
+{
+    car_detail = -1;
+    shadow_reach = -1;
+}
+
 extern void sub_0009F870_gen(void);
 void sub_0009F870(void)
 {
     uint32_t car = g_ecx, finest, count_at;
     sub_0009F870_gen();
     if (car_detail < 0) {
-        const char *e = getenv("EOD_CAR_DETAIL");
+        const char *e = recomp_env(RENV_EOD_CAR_DETAIL);
         car_detail = e && !strcmp(e, "max");
     }
     if (!car_detail || !car)
@@ -624,7 +714,7 @@ static void shadow_call(void (*fn)(void))
 {
     float saved;
     if (shadow_reach < 0) {
-        const char *e = getenv("EOD_SHADOW_REACH");
+        const char *e = recomp_env(RENV_EOD_SHADOW_REACH);
         shadow_reach = e ? (float)atof(e) : 1.0f;
         if (shadow_reach < 1.0f) shadow_reach = 1.0f;
         if (shadow_reach > 4.0f) shadow_reach = 4.0f;
@@ -849,3 +939,251 @@ extern void sub_001CA4E0_gen(void);
 void sub_001CA4E0(void) { vsc_log("vsc1", g_ecx, g_edx, 1); sub_001CA4E0_gen(); }
 extern void sub_001CA5F0_gen(void);
 void sub_001CA5F0(void) { vsc_log("vscN", g_ecx, g_edx, MEM32(g_esp + 4)); sub_001CA5F0_gen(); }
+
+/* EOD_DRAW_TRACE=1 (testing only): one log line per distinct caller of the two
+ * user-pointer draws, with the vertex count, stride and the x range of the first
+ * vertices as floats, to find which game code draws the pre-race panel in 16:9
+ * (DESIGN.md, Widescreen). 0x1CD3E0 DrawVerticesUP (type, count, data, stride) and
+ * 0x1CD590 DrawIndexedVerticesUP (type, count, indices, data, stride) [guess: XDK
+ * signatures; the stack layout is checked by the logged values]. */
+static void draw_log(const char *fn, uint32_t data, uint32_t stride, uint32_t count)
+{
+    static int on = -1;
+    static uint32_t seen[512][2];
+    static unsigned n;
+    uint32_t ret = MEM32(g_esp), i, lim;
+    float minx = 1e30f, maxx = -1e30f;
+    if (on < 0)
+        on = eod_opt("EOD_DRAW_TRACE");
+    if (!on || n >= 512 || !data || stride < 8 || stride > 128)
+        return;
+    for (i = 0; i < n && !(seen[i][0] == ret && seen[i][1] == stride); i++)
+        ;
+    if (i < n)
+        return;
+    seen[n][0] = ret;
+    seen[n++][1] = stride;
+    lim = count < 16 ? count : 16;
+    for (i = 0; i < lim; i++) {
+        float x = MEMF(data + i * stride);
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+    }
+    fprintf(stderr, "[EOD] draw %s ret %06X type %u count %u stride %u x %.1f..%.1f first %.1f %.1f %.3f %.3f at t=%.2f\n",
+            fn, ret, MEM32(g_esp + 4), count, stride, minx, maxx,
+            MEMF(data), MEMF(data + 4), MEMF(data + 8), MEMF(data + 12), eod_now());
+}
+
+/* EOD_DRAW_SKIP=HEXRET (testing only): draws made from that return address are skipped entirely (return with the stack cleaned), to find which caller draws the pre-race panel (DESIGN.md, Widescreen). */
+static void draw_chain(uint32_t data, uint32_t stride, uint32_t count);
+static int draw_skip(void)
+{
+    static int init;
+    static uint32_t want;
+    if (!init) {
+        const char *e = getenv("EOD_DRAW_SKIP");
+        want = e ? (uint32_t)strtoul(e, NULL, 16) : 0;
+        init = 1;
+    }
+    return want && MEM32(g_esp) == want;
+}
+extern void sub_001CD3E0_gen(void);
+void sub_001CD3E0(void) { draw_log("up", MEM32(g_esp + 12), MEM32(g_esp + 16), MEM32(g_esp + 8)); draw_chain(MEM32(g_esp + 12), MEM32(g_esp + 16), MEM32(g_esp + 8)); if (draw_skip()) { g_esp += 20; return; } sub_001CD3E0_gen(); }
+extern void sub_001CD590_gen(void);
+void sub_001CD590(void) { draw_log("idxup", MEM32(g_esp + 16), MEM32(g_esp + 20), MEM32(g_esp + 8)); draw_chain(MEM32(g_esp + 16), MEM32(g_esp + 20), MEM32(g_esp + 8)); if (draw_skip()) { g_esp += 24; return; } sub_001CD590_gen(); }
+
+/* EOD_DRAW_TRACE=1: the other two draw paths, by caller only (no vertex data
+ * reachable here): 0x1CD710 DrawIndexedVertices and 0x1CD9F0 End (immediate mode). */
+static void draw_caller_log(const char *fn)
+{
+    static int on = -1;
+    static uint32_t seen[256][2];
+    static unsigned n;
+    uint32_t ret = MEM32(g_esp), i;
+    if (on < 0)
+        on = eod_opt("EOD_DRAW_TRACE");
+    if (!on || n >= 256)
+        return;
+    for (i = 0; i < n && !(seen[i][0] == ret && seen[i][1] == (uint32_t)fn[0]); i++)
+        ;
+    if (i < n)
+        return;
+    seen[n][0] = ret;
+    seen[n++][1] = (uint32_t)fn[0];
+    fprintf(stderr, "[EOD] draw %s ret %06X type %u a1 %u a2 %u at t=%.2f\n", fn, ret,
+            MEM32(g_esp + 4), MEM32(g_esp + 8), MEM32(g_esp + 12), eod_now());
+}
+extern void sub_001CD710_gen(void);
+void sub_001CD710(void) { draw_caller_log("idx"); if (draw_skip()) { g_esp += 16; return; } sub_001CD710_gen(); }
+extern void sub_001CD9F0_gen(void);
+void sub_001CD9F0(void) { draw_caller_log("end"); sub_001CD9F0_gen(); }
+
+/* EOD_DRAW_CHAIN=1 (testing only): from 15 s after the first draw, one line per distinct
+ * (caller chain, x range) of the user-pointer draws: the three return addresses up the
+ * frame chain, vertex count, stride, x range of the first 4 vertices. The pre-race panel
+ * is up at about 20 s on the tools/shots.sh route (DESIGN.md, Widescreen). */
+static void draw_chain(uint32_t data, uint32_t stride, uint32_t count)
+{
+    static int on = -1;
+    static double t0;
+    static uint32_t seen[600][6];
+    static unsigned n;
+    uint32_t key[6], i, bp = g_ebp;
+    float minx = 1e30f, maxx = -1e30f;
+    if (on < 0)
+        on = eod_opt("EOD_DRAW_CHAIN");
+    if (!on || n >= 600 || !data || stride < 8 || stride > 128)
+        return;
+    if (t0 == 0)
+        t0 = eod_now();
+    if (eod_now() - t0 < 15.0)
+        return;
+    key[0] = MEM32(g_esp);
+    key[1] = bp ? MEM32(bp + 4) : 0;
+    key[2] = (bp && MEM32(bp)) ? MEM32(MEM32(bp) + 4) : 0;
+    for (i = 0; i < 4; i++) {
+        float x = MEMF(data + i * stride);
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+    }
+    key[3] = count;
+    key[4] = (uint32_t)(int32_t)(minx);
+    key[5] = (uint32_t)(int32_t)(maxx);
+    for (i = 0; i < n && memcmp(seen[i], key, sizeof key); i++)
+        ;
+    if (i < n)
+        return;
+    memcpy(seen[n++], key, sizeof key);
+    fprintf(stderr, "[EOD] chain %06X %06X %06X count %u stride %u x %.1f..%.1f t=%.2f\n",
+            key[0], key[1], key[2], count, stride, minx, maxx, eod_now() - t0);
+}
+
+/* EOD_QUAD_TRACE=1 (testing only): 0x13CB00 is the game's indexed triangle draw from user
+ * memory (indices [esp+4], count [esp+8], vertices in ebx, format flags in eax, stride =
+ * eax & 0x3F) [verified: Ghidra decompile of 0x13CB00 and the draw trace, DESIGN.md
+ * Widescreen]. From 15 s into the run, one line per distinct (caller, x range, y range)
+ * of the first 8 vertices, to find who draws the pre-race panel. */
+extern void sub_0013CB00_gen(void);
+void sub_0013CB00(void)
+{
+    static int on = -1;
+    static double t0;
+    static uint32_t seen[400][5];
+    static unsigned n;
+    if (on < 0)
+        on = eod_opt("EOD_QUAD_TRACE");
+    if (on && n < 400) {
+        uint32_t stride = g_eax & 0x3F, cnt = MEM32(g_esp + 8), vp = g_ebx, i, key[5];
+        float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f;
+        if (t0 == 0)
+            t0 = eod_now();
+        if (eod_now() - t0 >= 15.0 && stride >= 8 && vp) {
+            for (i = 0; i < 8; i++) {
+                float x = MEMF(vp + i * stride), y = MEMF(vp + i * stride + 4);
+                if (x < minx) minx = x;
+                if (x > maxx) maxx = x;
+                if (y < miny) miny = y;
+                if (y > maxy) maxy = y;
+            }
+            key[0] = MEM32(g_esp);
+            key[1] = (uint32_t)(int32_t)minx;
+            key[2] = (uint32_t)(int32_t)maxx;
+            key[3] = (uint32_t)(int32_t)miny;
+            key[4] = (uint32_t)(int32_t)maxy;
+            for (i = 0; i < n && memcmp(seen[i], key, sizeof key); i++)
+                ;
+            if (i == n) {
+                memcpy(seen[n++], key, sizeof key);
+                fprintf(stderr, "[EOD] quad ret %06X fmt %08X stride %u count %u x %.1f..%.1f y %.1f..%.1f t=%.2f\n",
+                        key[0], g_eax, stride, cnt, minx, maxx, miny, maxy, eod_now() - t0);
+            }
+        }
+    }
+    sub_0013CB00_gen();
+}
+
+/* The game's menus: this port's rows (pc_menu.c). 0x000D3EE0 runs a menu
+ * screen until it closes (esi: { layout name, item table, callback, layout,
+ * second layout }; returns the chosen item) and 0x000D3FC0 loads a layout
+ * (eax: its name) [verified: disassembly of both]. */
+#include "pc_menu.h"
+extern void sub_000D3EE0_gen(void);
+
+/* EOD_MENU_LOG=1 (testing): each menu screen as it opens, with its items (name:type:result), and what it closed
+ * with. tools/play.py steers by these lines. */
+static const char *menu_text(uint32_t va, char *out, size_t size)
+{
+    size_t i = 0;
+    if (va >= 0x10000u && (va < 0x04000000u || (va >= 0x80000000u && va < 0x84000000u)))
+        for (; i + 1 < size; i++) {
+            uint8_t c = MEM8(va + (uint32_t)i);
+            if (c < 0x20 || c > 0x7E) break;
+            out[i] = c == ' ' ? '_' : (char)c;
+        }
+    out[i] = 0;
+    return out;
+}
+static void menu_log(uint32_t dlg, const char *what, int32_t result)
+{
+    static int on = -1, depth;
+    char t[64], line[1024];
+    uint32_t it = MEM32(dlg + 4), i;
+    size_t n;
+    if (on < 0) on = eod_opt("EOD_MENU_LOG");
+    if (!on) return;
+    {   /* the career: money, reputation, rank (0 is first), last eve [guess from 0x00110590 and 0x00145B30] */
+        static uint32_t was[4];
+        uint32_t me = MEM32(0x002BF70C), now[4] = { 0 }, eve = MEM32(0x002BF72C);
+        if (me >= 0x10000u && eve >= 0x10000u) {
+            now[0] = MEM32(me + 4); now[1] = MEM32(me + 8); now[2] = MEM32(eve); now[3] = MEM16(eve + 0x1A);
+            if (memcmp(was, now, sizeof now)) {
+                memcpy(was, now, sizeof now);
+                fprintf(stderr, "[EOD] career money=%d reputation=%d rank=%d eve=%d\n", (int32_t)now[0], (int32_t)now[1], (int32_t)now[2], (int32_t)now[3]);
+            }
+        }
+    }
+    if (what[0] == 'c') {
+        fprintf(stderr, "[EOD] menu close %s result=%d depth=%d\n", menu_text(MEM32(dlg), t, sizeof t), result, --depth);
+        return;
+    }
+    n = (size_t)snprintf(line, sizeof line, "[EOD] menu open %s depth=%d items", menu_text(MEM32(dlg), t, sizeof t), ++depth);
+    for (i = 0; it && i < 40 && MEM32(it + i * 20 + 4) != 0x7B && n < sizeof line - 90; i++)
+        n += (size_t)snprintf(line + n, sizeof line - n, " %s:%X:%d", menu_text(MEM32(it + i * 20), t, 48),
+                              MEM32(it + i * 20 + 4), (int32_t)MEM32(it + i * 20 + 12));
+    fprintf(stderr, "%s\n", line);
+}
+void sub_000D3EE0(void)
+{
+    uint32_t dlg = g_esi, result;
+    eod_menu_was was;
+
+    eod_menu_open(dlg, &was);
+    menu_log(dlg, "open", 0);
+    sub_000D3EE0_gen();
+    result = g_eax;
+    menu_log(dlg, "close", (int32_t)result);
+    eod_menu_close(dlg, &was, result);
+    g_eax = result;
+}
+
+extern void sub_000D3FC0_gen(void);
+void sub_000D3FC0(void)
+{
+    uint32_t name = g_eax;
+
+    sub_000D3FC0_gen();
+    eod_menu_layout(name, g_eax);
+}
+
+/* A key handler (no arguments, al: 1 ends the dialog) that the game's other
+ * main menu (0x000F52B0) uses for B; pc_menu.c's QUIT borrows it. */
+extern void sub_000F5290_gen(void);
+void sub_000F5290(void)
+{
+    if (!eod_menu_quit_pressed()) {
+        sub_000F5290_gen();
+        return;
+    }
+    g_eax &= ~0xFFu;        /* the menu stays */
+    g_esp += 4;
+}
