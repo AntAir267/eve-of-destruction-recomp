@@ -22,6 +22,10 @@
   ],
   "links": [
     {
+      "label": "Download (0.1.0-alpha, Linux)",
+      "url": "https://github.com/AntAir267/eve-of-destruction-recomp/releases/tag/v0.1.0-alpha"
+    },
+    {
       "label": "Toolkit (AntBox)",
       "url": "https://github.com/AntAir267/antbox"
     }

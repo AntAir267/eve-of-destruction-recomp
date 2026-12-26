@@ -12,7 +12,7 @@ copy of the game; the build reads its `default.xbe` and generates the C on your 
 
 ## Try it
 
-The download is a Linux AppImage. It contains nothing of the game: you show it your own copy of the USA Xbox disc (a disc image
+**[Download 0.1.0-alpha for Linux](https://github.com/AntAir267/eve-of-destruction-recomp/releases/tag/v0.1.0-alpha)**, an AppImage. It contains nothing of the game: you show it your own copy of the USA Xbox disc (a disc image
 or a folder with the disc's files), and it builds the game from that on your computer, once. You need a 64-bit Linux from 2024 or
 later (glibc 2.38) and a graphics driver with Vulkan 1.3. There is no Windows download yet.
 
